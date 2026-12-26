@@ -22,12 +22,16 @@ namespace DaraletPlayer.Ui {
 
         private readonly BookReader reader;
         private readonly GamePanelInterceptor interceptor;
+        private readonly BookPanelTaker taker;
 
         /// <summary>The page showing, and the book it's of: the same book opened again opens at the same page.</summary>
         private int page;
         private uint pageOf;
         private BookData shown;
         private bool scrollToTop;
+
+        /// <summary>Whether the game's book window was open last frame, for LogGamePanel.</summary>
+        private bool gamePanelWasOpen;
 
         /// <summary>The Text size slider's value while it's held, applied once let go.</summary>
         private int? draggingSize;
@@ -41,9 +45,26 @@ namespace DaraletPlayer.Ui {
                 minSize: new Vector2(200, 180), padding: Vector2.Zero) {
             this.reader = reader;
             reader.Wanted = () => Options.Replace;
-            interceptor = new GamePanelInterceptor("Book", GamePanelId, () => Options.Replace, Window);
+            interceptor = new GamePanelInterceptor("Book", GamePanelId, WantsGamePanel, Window, onceDrawn: true);
+            taker = new BookPanelTaker("Book", Window);
+            reader.Opened += Reader_Opened;
             CoreManager.Current.RenderFrame += Core_RenderFrame;
         }
+
+        private void Reader_Opened() {
+            if (reader.Showing != null) {
+                taker.Begin("the book was read");
+            }
+        }
+
+        /// <summary>
+        /// Whether to take the game's window's place: only with a book to show in it. One whose message couldn't be read
+        /// stays in the game's window, or using it would open nothing at all.
+        /// </summary>
+        private bool WantsGamePanel() => Options.Replace && !reader.Taken && reader.Open != null;
+
+        /// <summary>The books being opened, for the Recipes window, which shows the Recipe Books.</summary>
+        public BookReader Reader => reader;
 
         protected override string ReplaceTip => "Opens the plugin's Book window instead of the game's book window when you "
             + "read a book, note or anything else with writing in it. Writing in one is still the game's: Write, in the "
@@ -56,6 +77,7 @@ namespace DaraletPlayer.Ui {
             try {
                 // outside ImGui's frame, where the page's font can be made (the chat windows do it too, when they're on)
                 ChatFonts.MakeWanted();
+                LogGamePanel();
 
                 // the game's window had the book (Write) and has closed: it's done with, not the plugin's again
                 if (reader.HandedToGame && !interceptor.LettingOpen) {
@@ -66,6 +88,19 @@ namespace DaraletPlayer.Ui {
             catch (Exception ex) {
                 PluginCore.Log(ex);
             }
+        }
+
+        /// <summary>Each time the game's book window opens, what the plugin knows of the book, in log.txt.</summary>
+        private void LogGamePanel() {
+            var open = CoreManager.Current.CharacterFilter.LoginStatus == 3 && ClientElements.OpenGamePanel() == GamePanelId;
+
+            if (open && !gamePanelWasOpen) {
+                PluginCore.LogFile("[book] the game's window opened: "
+                    + (reader.Open == null ? "no book read" : $"0x{reader.Open.BookId:X8} read")
+                    + $", replace {Options.Replace}, for the Recipes window {reader.Taken}, to write in {reader.HandedToGame}");
+            }
+
+            gamePanelWasOpen = open;
         }
 
         /// <summary>What it's called: the item's own name, as the game titles its window.</summary>
@@ -306,6 +341,8 @@ namespace DaraletPlayer.Ui {
 
         public override void Dispose() {
             CoreManager.Current.RenderFrame -= Core_RenderFrame;
+            reader.Opened -= Reader_Opened;
+            taker.Dispose();
             reader.Dispose();
             interceptor.Dispose();
             base.Dispose();

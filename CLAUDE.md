@@ -296,6 +296,16 @@ reply sent from the world thread once they're in), and their rows are kept per a
 a listing or payout of the account's changes (`MarketListingEvents.AccountChanged`, raised by `DbPlayerMarketRepository`'s
 writes). The broker answers in tells ("Market Broker tells you, ..."), which `SendCommand` keeps as replies too.
 
+**Recipes:** `@playerui recipes` sends your trade skills (the level recipes are checked against, trained or not) and the
+found recipes you've learned, with the best quality of each trait; `@playerui recipebook <skill>` a trade skill's whole
+Recipe Book as data (`PlayerUiRecipeData` in daralet-ACE, made with the book pages' own code, `RecipeBookService`, once,
+off the world thread), the same for everyone. That's up to 70 KB (Woodworking), so it comes gzipped,
+`{"gz":"<base64>"}` (`PlayerUiProtocol.BuildPackedMessages`, `PackedReplyInfo`), about 65 chat lines. Both carry a
+`version`, which changes when the server's recipes are loaded again, and the plugin then asks for a book again
+(`PlayerFeed.RecipeBook`). An item's description (`describe`, `corpse`) has `foundRecipe` (what a found recipe would teach) and
+`crafted` (the treatments, modifications and imbues on it, in the server's words, `PlayerUiCraftedLines`), which the
+tooltips show. Where found recipes drop isn't sent, on purpose.
+
 **The arena:** `@playerui arena` (`Arena/ArenaManager.PlayerUi.cs`, a partial like the admin one) sends your state in one
 word (off, idle, queued, watching, defeated, accepting, starting, fighting) and in words (`ArenaManager.Status`), your
 ratings (`ArenaBoards.All`), duels to watch and the latest results. The buttons send the `/arena` commands themselves.
@@ -701,6 +711,35 @@ leave nulls out (`PlayerUiProtocol.BuildMessages(..., omitNulls: true)`): each i
   ImGui's pivot from last frame's size, the saved top left then following the new size, so drags and snapping are
   unchanged; any window that sizes itself can use it). Untested in the game when written.
 
+- **Recipes tab and window** (`Ui/RecipesPanel*.cs`, `Feed/Recipe*.cs`, `Feed/Found*.cs`, `SettingsData.Recipes`; the user's
+  call, December 2026): the trade skills' Recipe Books to look things up in, from `@playerui recipes` and `recipebook`
+  (above). One `GamePanel` (key `recipes`) draws the window and the main tab (`RenderTab`), its settings on the tab. A
+  skill, then three pages. **Recipes**: what it makes, easiest first, Unlearned or Ready (you carry both ingredients,
+  counted by WCID, `HotbarItems.CountOf`), and under the list the picked one tier by tier, with your chance and its
+  ingredients, each a link to its own recipe if the book makes it. **Found recipes**: every one that teaches or improves
+  something, your quality in each trait, what it teaches, and the copies you carry with Learn (a plain Use). **Tinkering**: the
+  guide. `RecipeRules` has the server's sums (`SkillCheck.GetSkillChance`, 0.03 a point; Deft takes a share of the chance to
+  fail) and `FoundRecipes` the traits and bands: change them with daralet-ACE's `FoundRecipe`. A step with `varies` goes by
+  the item's workmanship too, so no chance is shown. **Replace** (Client UI Override's Recipes; switched on once for any settings, `RecipesOptions.ReplaceStarted`, the user's
+  call) opens it when a Recipe Book is used, the moment the client's own use message goes out (`ClientDispatch`, 0xF7B1
+  action 0x0036), by the book's wcid (`RecipeBooks.SkillOfItem`: a new Recipe Book needs a row there). The first build
+  waited for the server's pages, and a double-click was reported to open nothing at all; why wasn't found (the pages of all
+  ten books read fine here), so `[recipes]` and `[book]` lines in log.txt say what was used and which window got it. When
+  the pages come, the book's told from others by its first page, "Weaving Recipes" with no author (`RecipeBooks.SkillOf`;
+  the Spellcrafter's Tome, with pages of its own, isn't one), the `BookReader` marks it `Taken`, which the Book window
+  leaves alone, and a second `GamePanelInterceptor` on the book panel closes the game's. The Book window's own only closes
+  the game's with a book to show (`BookPanel.WantsGamePanel`), and both only once their own window is on screen
+  (`GamePanelInterceptor`'s `onceDrawn`, `FloatingWindow.DrawnBox`), or a book that couldn't be drawn opened nothing
+  (attached, the shared window closed the Recipes window for the very book panel it was opened for, so it leaves a
+  window alone while `FloatingWindow.TakingGamePanel`, the interceptor's word that the panel is its own to replace);
+  `[game-panels]` says so in log.txt after a second, and `[book]` what was known each time the game's window opens.
+  Even so the game's window was reported to stay open, so neither window relies on the panel's number (2, from the layout)
+  any more: `BookPanelTaker` starts when a book is used or read and takes whichever game panel opens next for the book's,
+  and a panel not known to be another (`OtherPanels`) opening with a Recipe Book selected counts as one used. What came
+  of the last one shows in the Recipes tab's Settings (Last book) and as `[book-panel]` in log.txt. Read as a book uses
+  the book again and lets it through. It can share the shared window (`recipes`: its settings' Place, or its right-click
+  menu), but starts in a window of its own,
+  to keep beside your packs (`SharedWindow.SeparateOnce`, as the Book window). Untested in the game when written.
 - **Window overrides** (`Ui/WindowOverrides.cs`, `Ui/ClientElements.cs`): whether the plugin's Inventory, Quests,
   Social, Map and Character Stats windows stand in for the game's panels, each on or off by itself
   (`SettingsData.ToolbarInventory`, `ToolbarQuests`, `ToolbarSocial`, `ToolbarMap`, `ToolbarCharacter`, off to start,
@@ -732,7 +771,7 @@ leave nulls out (`PlayerUiProtocol.BuildMessages(..., omitNulls: true)`): each i
   **Shared window** (`Ui/SharedWindow.cs`, on a line of its own in Client UI Override, under the rows: Shared window, Tabs and Attach to toolbar
   (`SharedWindow.RenderSettings`); `SettingsData.SharedWindow`, on for
   everyone, the user's call, November 2026): the Inventory, Map, Social, Quests, Character, Attributes, Spellbook,
-  Options, Buffs, Debuffs, Vitae, Link Status and Book windows share one place on screen, as the game's panels do, all but those kept
+  Options, Buffs, Debuffs, Vitae, Link Status, Book and Recipes windows share one place on screen, as the game's panels do, all but those kept
   separate (`SharedWindowSeparate`, by window id). Each window says so for itself, not the Config tab: **Separate** at
   the end of the shared window's tabs takes the one showing out, and **Share with the other panels**, ticked while it
   shares, at the top of its right-click menu's window items (`FloatingWindow.SharedMenu`), takes it out or puts it back.
@@ -1036,7 +1075,14 @@ leave nulls out (`PlayerUiProtocol.BuildMessages(..., omitNulls: true)`): each i
   skill table's (`UBService.PortalDat.SkillTable`, 31 skills: Physical Defense, Martial Weapons, Bows, Thievery,
   Perception, Portal Magic, Two-Handed Combat, the crafts...), which is what the game's panel shows and matches
   daralet-ACE's `NewSkillNames`; Decal's `SkillInfoWrapper.Name` and its skill list are retail's (Melee Defense, Heavy
-  Weapons, Lockpick, and the retired Axe, Sword, Mace...). The numbers are Decal's `CharacterFilter` (`Attributes[...]`,
+  Weapons, Lockpick, and the retired Axe, Sword, Mace...), and `CharacterFilter.Skills` throws for a number
+  `CharFilterSkillType` doesn't name, as Armorsmithing (17) and Weaving (26) are, so the list lacked both: `Ui/ClientSkills.cs`
+  asks the filter under it by reflection (`ICharacterStats.get_Skill`, wrapped as Decal wraps it, `[skills]` lines in
+  log.txt). Most of the new trade skills were still reported missing, as any skill Decal gave nothing for was left out, and
+  one it called Unusable is hidden to start (which of the two wasn't confirmed). So every skill in the table is now listed:
+  the trade skills' training and level come from `@playerui recipes` too (`Feed/SkillStanding.cs`, the further trained of
+  the two), any it names that the table lacks are added, and one neither knows is untrained, its value "-". Decal's numbers
+  only show where its training agrees; untested in the game when written. The numbers are Decal's `CharacterFilter` (`Attributes[...]`,
   its `Exp`, `Base` and `Creation`; `Vitals[...]`, a `SkillInfoWrapper` with `XP` and `Base`; `Skills[...]`, with
   `Training`; `EffectiveAttribute` and `EffectiveSkill` for the values shown; a vital's current and maximum are
   `Actions.Vital`'s, since `CharacterFilter.EffectiveVital` gave the unbuffed base (5246 where the game showed
@@ -1556,10 +1602,17 @@ leave nulls out (`PlayerUiProtocol.BuildMessages(..., omitNulls: true)`): each i
   (`SettingsData.CombatLogSave`, off to start) are text files in `Combat Logs`, `<character> yyyy-MM-dd.txt`, written about
   once a second; nothing deletes them. Untested in the game when written.
 
+- **Loot profiles from before a server change** are brought up to date as they're read (`Feed/LootUpgrade.cs`, for settings
+  and From file): a filter the plugin no longer has is left out of a rule's checks, so a rule asking only for armor's Thievery
+  mod would have taken all armor. That mod is Deception now (the server added it to old items' Deception), and the
+  material Wood is Mattekar Hide. Do the same for the next one renamed or removed. `/bank` words the server renamed are kept
+  as aliases (`BankCommands.SameAs`), so a pack's old tag still shows ticked.
 - **Arena and Leaderboards tabs** (`Ui/ArenaTab.cs`, `Ui/LeaderboardsTab.cs`, `Feed/ArenaCommands.cs`,
   `Feed/Leaderboards.cs`): the leaderboards are the website's (`leaderboards.js`), read from `/api/leaderboards/...` with
   one `LeaderboardRow` for every board. A new board is a row in `Leaderboards.All`. One `MarketApi` (one `HttpClient`) is
   shared by the Market, Arena and Leaderboards tabs and made by `PlayerHud`.
+  Every duel is scaled now (December 2026), with no choice: `/arena` lost its `scaled` word, so the plugin's Scaled
+  buttons and leaderboard choice went too.
 
 - **Market tab** (`Ui/MarketTab.cs`, `Feed/MarketSearch.cs`, `Feed/MarketApi.cs`): My market, and Search over HTTP. The
   search filters are a table (`MarketSearch.Filters`) copied from the website's `market.js`: when the website gains a filter,
@@ -1719,7 +1772,8 @@ leave nulls out (`PlayerUiProtocol.BuildMessages(..., omitNulls: true)`): each i
   (retained, unstable) comes off again with a line in chat; Salvage waits until all are answered, then sends
   `@playerui salvage`, 20 a request 700ms apart: the server's own salvaging takes any mix of materials, so the game
   panel's one material at a time isn't needed. A click takes an item off, as on the game's panel. Under the slots,
-  daralet-ACE's sums (`SalvageMath`, from `Player.GetStructure`, `SalvageStacks` and `CountNewSalvageStacks`): per
+  daralet-ACE's sums (a Gemcutter's Loupe carried, 1068161, gives a quarter more from gems;
+  `SalvageMath`, from `Player.GetStructure`, `SalvageStacks` and `CountNewSalvageStacks`): per
   material and tier (the workmanship rounded), the items, the units (1 + half the workmanship each, an odd one
   rounding up half the time, so a range), the stack of it you carry (by its weenie, `BaseWcid + material * 10 + tier
   - 1`), and value; the totals; the new stacks needed against your free pack slots (the server refuses the lot without
@@ -2048,7 +2102,8 @@ leave nulls out (`PlayerUiProtocol.BuildMessages(..., omitNulls: true)`): each i
   November 2026: a player's log.txt alone should be enough to look into a crash). Trimmed past 4 MB into log.old.txt at
   start. `session.txt` holds the game's process id and the session's start, and a clean shutdown deletes it: one left by
   another process means the last session didn't end cleanly (a hot reload is the same process). A `[session]` header
-  at login: version and screen (Horizon logs its own graphics settings). The crash itself kills the process where no .NET code
+  at login: version, build (the git commit, `SessionLog.Commit`, also in the version's tooltip on the window's top line:
+  builds between releases all have the last release's number) and screen (Horizon logs its own graphics settings). The crash itself kills the process where no .NET code
   can catch it, so its address is only in Windows' Application event log: **opt in** (Config, Troubleshooting, "Read the
   game's crash records", `SettingsData.ReadCrashRecords`, `readCrashRecords`, off to start; the user's call: reading
   the event log is normal and read-only, but players may wonder), and after an unclean session the plugin asks it, off
@@ -2090,7 +2145,7 @@ leave nulls out (`PlayerUiProtocol.BuildMessages(..., omitNulls: true)`): each i
 - **Tab icons** (`Ui/TabIcons.cs`, `Ui/TabIconShapes.cs`, `Ui/TabIcon.cs`, `Ui/IconPen.cs`; the user's call, November
   2026): the main window's tabs are pictures, not words, which crowded a narrow window, in this order: Config a gear,
   World a globe, Character a person, Social people, Combat an axe (after the game's melee button), Inventory a
-  backpack (after the game's toolbar backpack), Quests a quill, Market a coin purse, Arena crossed
+  backpack (after the game's toolbar backpack), Quests a quill, Recipes a scroll, Market a coin purse, Arena crossed
   swords, Leaderboards a medal; Social's Find a group has a cave entrance before its name. Chat is the Config tab's
   third sub tab, after Client UI Override (it was a main tab, with a speech bubble), and Loot is the Inventory tab's Looter (it had a chest). Unlit tabs draw theirs in
   a solid colour part way to the tab's, not see-through text, or a picture's overlapping pieces showed brighter.

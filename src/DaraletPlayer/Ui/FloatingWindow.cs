@@ -169,6 +169,15 @@ namespace DaraletPlayer.Ui {
         /// <summary>Whether it's one of the shared window's now (SharedWindow sets it), or null for never.</summary>
         public Func<bool> SharesNow { get; set; }
 
+        /// <summary>Puts it in the shared window (true) or in a window of its own (SharedWindow sets it), or null.</summary>
+        public Action<bool> SetShares { get; set; }
+
+        /// <summary>
+        /// The game panel open now is the one this window is taking the place of (GamePanelInterceptor sets it, each frame):
+        /// the shared window mustn't close it for that panel, as it does for any other.
+        /// </summary>
+        public bool TakingGamePanel { get; set; }
+
         /// <summary>Takes it out of the shared window into a window of its own (SharedWindow's Separate), or null.</summary>
         public Action PopOut { get; set; }
 
